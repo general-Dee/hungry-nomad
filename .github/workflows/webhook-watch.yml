@@ -1,0 +1,26 @@
+# Every 15 minutes: asks the shop whether any successful Paystack payment is
+# older than 15 minutes with its order not marked paid, and whether the Paystack
+# webhook has been erroring. The shop emails the staff alert list (once per
+# stuck payment). Uses the free GitHub Actions schedule because Vercel Hobby
+# crons are daily only. CRON_SECRET is a GitHub Actions secret.
+name: Webhook watch
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Call webhook-watch
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          status=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            https://hungrynomad.menu/api/cron/webhook-watch)
+          echo "HTTP ${status}"
+          cat /tmp/out.json
+          [ "${status}" = "200" ]

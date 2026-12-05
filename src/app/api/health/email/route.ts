@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCronSecret } from '@/lib/cronAuth';
+import { notifyJobFailure } from '@/lib/alerts';
 import { auditPaymentsVsEmails } from '@/lib/paymentEmailAudit';
 import { checkEmailHealth, notifyStaffOfEmailProblems, recentSendDiagnostics } from '@/lib/emailHealth';
 
@@ -12,6 +13,15 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const denied = requireCronSecret(request);
   if (denied) return denied;
+  try {
+    return await run(request);
+  } catch (error) {
+    await notifyJobFailure('email-health', error);
+    return NextResponse.json({ error: 'email health job failed' }, { status: 500 });
+  }
+}
+
+async function run(request: NextRequest): Promise<NextResponse> {
 
   // Read-only diagnostic: /api/health/email?audit=2026-11-07 compares successful
   // Paystack payments since that date with confirmation emails in Resend.

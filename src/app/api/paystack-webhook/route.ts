@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { confirmOrderPaid, extractOrderIdFromMetadata } from '@/lib/paystackPayment';
+import { recordWebhookError } from '@/lib/webhookErrors';
 
 // Server-to-server confirmation path for Paystack `charge.success` events —
 // a second, independent way an order gets marked paid, so a genuinely
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
 
     if (!signatureValid) {
       console.error('Paystack webhook signature mismatch');
+      await recordWebhookError('signature_mismatch');
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
     }
 
@@ -46,6 +48,7 @@ export async function POST(request: NextRequest) {
       payload = JSON.parse(rawBody);
     } catch (error) {
       console.error('Paystack webhook: malformed JSON body', error);
+      await recordWebhookError('malformed_json');
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
 
@@ -72,17 +75,23 @@ export async function POST(request: NextRequest) {
         amountKobo,
         metadataOrderId,
       });
+      await recordWebhookError('malformed_payload', `reference ${reference ?? 'missing'}`);
       return NextResponse.json({ error: 'Malformed payload' }, { status: 400 });
     }
 
-    return await confirmOrderPaid({
+    const response = await confirmOrderPaid({
       orderId: metadataOrderId,
       reference,
       amountKobo,
       currency,
     });
+    if (response.status >= 400) {
+      await recordWebhookError(`confirm_failed_${response.status}`, `order ${metadataOrderId}, reference ${reference}`);
+    }
+    return response;
   } catch (error) {
     console.error('Paystack webhook error:', error);
+    await recordWebhookError('internal_error', error instanceof Error ? error.message : String(error));
     Sentry.captureException(error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
