@@ -87,7 +87,9 @@ export async function auditPaymentsVsEmails(sinceIso: string) {
     perDay[day].paid++;
     const orderId = extractOrderIdFromMetadata(typeof tx.metadata === 'string' ? safeParse(tx.metadata) : tx.metadata);
     if (!orderId) noOrderId++;
-    const confirmed = (orderId && confirmedIds.has(orderId)) || confirmedByEmail.has((tx.customer?.email || '').toLowerCase());
+    // Strict: matched by order id only (a repeat customer's earlier email must not count).
+    const confirmed = !!orderId && confirmedIds.has(orderId);
+    void confirmedByEmail;
     if (orderId) seenOrders.add(orderId);
     const ch = (perChannel[tx.channel || 'unknown'] ||= { paid: 0, confirmed: 0, email_delay_seconds: [] });
     ch.paid++;
