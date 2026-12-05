@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
   if (audit) {
     const since = new Date(audit);
     if (Number.isNaN(since.getTime())) return NextResponse.json({ error: 'Invalid audit date' }, { status: 400 });
-    return NextResponse.json(await auditPaymentsVsEmails(since.toISOString()), { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json(await auditPaymentsVsEmails(since.toISOString(), request.nextUrl.searchParams.get('include_refs') === '1'), { headers: { 'Cache-Control': 'no-store' } });
   }
 
   const { health, failures } = await checkEmailHealth();
