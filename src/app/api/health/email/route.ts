@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCronSecret } from '@/lib/cronAuth';
+import { auditPaymentsVsEmails } from '@/lib/paymentEmailAudit';
 import { checkEmailHealth, notifyStaffOfEmailProblems, recentSendDiagnostics } from '@/lib/emailHealth';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,15 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const denied = requireCronSecret(request);
   if (denied) return denied;
+
+  // Read-only diagnostic: /api/health/email?audit=2026-11-07 compares successful
+  // Paystack payments since that date with confirmation emails in Resend.
+  const audit = request.nextUrl.searchParams.get('audit');
+  if (audit) {
+    const since = new Date(audit);
+    if (Number.isNaN(since.getTime())) return NextResponse.json({ error: 'Invalid audit date' }, { status: 400 });
+    return NextResponse.json(await auditPaymentsVsEmails(since.toISOString()), { headers: { 'Cache-Control': 'no-store' } });
+  }
 
   const { health, failures } = await checkEmailHealth();
   const notified = await notifyStaffOfEmailProblems(health, failures);
