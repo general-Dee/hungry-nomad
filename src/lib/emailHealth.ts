@@ -22,6 +22,13 @@ export interface RecentSends {
   api_log_status_counts: Record<string, number>; // POST /emails by HTTP status, latest page
   recent_api_failures: { at: string; status: number; error: string }[];
   last_event_counts: Record<string, number>; // delivered / bounced / ... for latest emails
+  order_confirmations?: {
+    count: number;
+    oldest?: string;
+    newest?: string;
+    by_event: Record<string, number>;
+    not_delivered: { at: string; event: string; to_domain: string }[];
+  };
 }
 
 function senderDomain(address: string): string {
@@ -122,10 +129,22 @@ export async function recentSendDiagnostics(): Promise<RecentSends | undefined> 
   }
   try {
     const emails = await resend.emails.list({ limit: 100 });
+    const conf = { count: 0, oldest: undefined as string | undefined, newest: undefined as string | undefined, by_event: {} as Record<string, number>, not_delivered: [] as { at: string; event: string; to_domain: string }[] };
     for (const e of emails.data?.data || []) {
       const ev = e.last_event || 'unknown';
       out.last_event_counts[ev] = (out.last_event_counts[ev] || 0) + 1;
+      if ((e.subject || '').startsWith('Order Confirmed')) {
+        conf.count++;
+        conf.by_event[ev] = (conf.by_event[ev] || 0) + 1;
+        if (!conf.newest || e.created_at > conf.newest) conf.newest = e.created_at;
+        if (!conf.oldest || e.created_at < conf.oldest) conf.oldest = e.created_at;
+        if (ev !== 'delivered' && conf.not_delivered.length < 10) {
+          const to = Array.isArray(e.to) ? e.to[0] : (e.to as unknown as string) || '';
+          conf.not_delivered.push({ at: e.created_at, event: ev, to_domain: String(to).split('@')[1] || '' });
+        }
+      }
     }
+    out.order_confirmations = conf;
   } catch {
     /* diagnostics only */
   }
