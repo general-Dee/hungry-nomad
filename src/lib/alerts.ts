@@ -1,18 +1,19 @@
 import * as Sentry from '@sentry/nextjs';
-import { FROM_EMAIL, STAFF_EMAILS, escapeHtml, getResendClient } from '@/lib/email';
+import { FROM_EMAIL, escapeHtml, getResendClient } from '@/lib/email';
 import { redis } from '@/lib/redisClient';
 
-// Internal alert emails (reconciliation report, webhook alerts, job failures).
-// Recipients come from HN_ALERT_EMAILS (comma-separated, internal staff only),
-// falling back to STAFF_EMAIL if it is unset. Never sent to customers.
+// Internal monitoring emails (reconciliation report, webhook alerts, job
+// failures, email-health alerts, failed-confirmation digest). Recipients come
+// ONLY from HN_ALERT_EMAILS (comma-separated, internal). There is deliberately
+// no fallback to STAFF_EMAIL: if it is unset, an error is logged instead of
+// emailing the kitchen staff. Never sent to customers.
 export function alertRecipients(): string[] {
-  const own = (process.env.HN_ALERT_EMAILS || '')
+  const list = (process.env.HN_ALERT_EMAILS || '')
     .split(',')
     .map((e) => e.trim())
     .filter(Boolean);
-  if (own.length) return own;
-  if (STAFF_EMAILS.length) console.warn('HN_ALERT_EMAILS is not set: falling back to STAFF_EMAIL for alerts');
-  return STAFF_EMAILS;
+  if (list.length === 0) console.error('HN_ALERT_EMAILS is not set: monitoring alerts cannot be emailed');
+  return list;
 }
 
 // Sends an internal alert. Never throws. Returns whether it was sent.

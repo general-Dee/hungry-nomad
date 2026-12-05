@@ -31,7 +31,7 @@ describe('email health', () => {
     mockSend.mockReset().mockResolvedValue({ data: { id: 'x' }, error: null });
     mockDomains.mockReset();
     mockList.mockResolvedValue([]);
-    process.env = { ...ENV, RESEND_API_KEY: 'k', ORDER_EMAIL_FROM: 'orders@hungrynomad.menu', STAFF_EMAIL: 'staff@example.com' };
+    process.env = { ...ENV, RESEND_API_KEY: 'k', ORDER_EMAIL_FROM: 'orders@hungrynomad.menu', STAFF_EMAIL: 'kitchen@example.com', HN_ALERT_EMAILS: 'owner@example.com' };
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => {
@@ -57,7 +57,7 @@ describe('email health', () => {
     expect(health.checks.api_key_works).toBe(false);
     await notifyStaffOfEmailProblems(health, failures);
     expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend.mock.calls[0][0].to).toEqual(['staff@example.com']);
+    expect(mockSend.mock.calls[0][0].to).toEqual(['owner@example.com']);
   });
 
   it('fails when the sender domain is not verified', async () => {

@@ -93,4 +93,25 @@ describe('reconcile-payments', () => {
     const body = await (await GET(req())).json();
     expect(body.skipped_no_order_id).toBe(1);
   });
+
+  it('allowlist backfill: acts only on listed ids, honours a longer window, still pending-only', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [tx(7), tx(8), tx(9)] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    mockMaybeSingle
+      .mockResolvedValueOnce({ data: { total_amount: 5000, status: 'pending' }, error: null }) // 7
+      .mockResolvedValueOnce({ data: { total_amount: 5000, status: 'paid' }, error: null }); // 9 (8 never looked up)
+    const body = await (await GET(req('?ids=7,9&hours=720'))).json();
+    expect(body.window_hours).toBe(720);
+    expect(body.allowlist).toEqual(['7', '9']);
+    expect(mockConfirm).toHaveBeenCalledTimes(1);
+    expect(mockConfirm).toHaveBeenCalledWith({ orderId: '7', reference: 'ref7', amountKobo: 500000, currency: 'NGN' });
+    expect(body.counts).toEqual({ confirmed: 1, already_paid: 1 });
+  });
+
+  it('rejects a bad or oversized id list', async () => {
+    stubPaystack([]);
+    expect((await GET(req('?ids=abc'))).status).toBe(400);
+    const many = Array.from({ length: 21 }, (_, n) => n + 1).join(',');
+    expect((await GET(req(`?ids=${many}`))).status).toBe(400);
+  });
 });

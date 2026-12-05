@@ -21,29 +21,23 @@ describe('alerts', () => {
     vi.restoreAllMocks();
   });
 
-  it('uses HN_ALERT_EMAILS when set', async () => {
-    process.env.HN_ALERT_EMAILS = ' a@x.com, b@x.com ,c@x.com';
+  it('uses only HN_ALERT_EMAILS', async () => {
+    process.env.HN_ALERT_EMAILS = ' a@x.com, b@x.com ';
     process.env.STAFF_EMAIL = 'staff@x.com';
     const { alertRecipients, sendAlertEmail } = await import('./alerts');
-    expect(alertRecipients()).toEqual(['a@x.com', 'b@x.com', 'c@x.com']);
+    expect(alertRecipients()).toEqual(['a@x.com', 'b@x.com']);
     expect(await sendAlertEmail('s', '<p>h</p>')).toBe(true);
-    expect(mockSend.mock.calls[0][0].to).toEqual(['a@x.com', 'b@x.com', 'c@x.com']);
+    expect(mockSend.mock.calls[0][0].to).toEqual(['a@x.com', 'b@x.com']);
   });
 
-  it('falls back to STAFF_EMAIL (and logs) when HN_ALERT_EMAILS is unset', async () => {
+  it('never falls back to STAFF_EMAIL: logs an error and sends nothing', async () => {
     delete process.env.HN_ALERT_EMAILS;
     process.env.STAFF_EMAIL = 'staff@x.com';
-    const { alertRecipients } = await import('./alerts');
-    expect(alertRecipients()).toEqual(['staff@x.com']);
-    expect(console.warn).toHaveBeenCalled();
-  });
-
-  it('does not throw or send when Resend rejects or no recipients', async () => {
-    delete process.env.HN_ALERT_EMAILS;
-    delete process.env.STAFF_EMAIL;
-    const { sendAlertEmail } = await import('./alerts');
+    const { alertRecipients, sendAlertEmail } = await import('./alerts');
+    expect(alertRecipients()).toEqual([]);
     expect(await sendAlertEmail('s', 'h')).toBe(false);
     expect(mockSend).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
   });
 
   it('without Redis, firstTime is false unless explicitly allowed (no alert floods)', async () => {

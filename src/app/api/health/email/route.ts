@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCronSecret } from '@/lib/cronAuth';
 import { notifyJobFailure } from '@/lib/alerts';
-import { auditPaymentsVsEmails } from '@/lib/paymentEmailAudit';
+import { auditPaymentsVsEmails, confirmationEmailsForOrders } from '@/lib/paymentEmailAudit';
 import { checkEmailHealth, notifyStaffOfEmailProblems, recentSendDiagnostics } from '@/lib/emailHealth';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +25,11 @@ async function run(request: NextRequest): Promise<NextResponse> {
 
   // Read-only diagnostic: /api/health/email?audit=2026-11-07 compares successful
   // Paystack payments since that date with confirmation emails in Resend.
+  const auditOrders = request.nextUrl.searchParams.get('audit_orders');
+  if (auditOrders) {
+    const ids = auditOrders.split(',').map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).slice(0, 50);
+    return NextResponse.json(await confirmationEmailsForOrders(ids), { headers: { 'Cache-Control': 'no-store' } });
+  }
   const audit = request.nextUrl.searchParams.get('audit');
   if (audit) {
     const since = new Date(audit);

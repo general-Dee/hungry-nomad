@@ -140,3 +140,28 @@ function safeParse(s: string): unknown {
     return null;
   }
 }
+
+// READ-ONLY: Resend's record of the confirmation email(s) for specific orders
+// (id, status, time; recipient masked).
+export async function confirmationEmailsForOrders(orderIds: string[]) {
+  const resend = getResendClient();
+  if (!resend) return { error: 'RESEND_API_KEY not set' };
+  const wanted = new Set(orderIds);
+  const found: { order_id: string; resend_id: string; last_event: string; created_at: string; to: string }[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < 15; page++) {
+    const { data, error } = await resend.emails.list(after ? { limit: 100, after } : { limit: 100 });
+    if (error || !data) return { error: error ? `${error.name}: ${error.message}` : 'no data', found };
+    for (const e of data.data) {
+      const subject = e.subject || '';
+      if (!subject.startsWith('Order Confirmed')) continue;
+      const id = /#(\d+)/.exec(subject)?.[1];
+      if (!id || !wanted.has(id)) continue;
+      const to = Array.isArray(e.to) ? e.to[0] : (e.to as unknown as string);
+      found.push({ order_id: id, resend_id: e.id, last_event: e.last_event || 'unknown', created_at: e.created_at, to: mask(String(to || '')) });
+    }
+    if (!data.has_more || data.data.length === 0) break;
+    after = data.data[data.data.length - 1].id;
+  }
+  return { found };
+}
