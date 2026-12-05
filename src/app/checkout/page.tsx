@@ -22,6 +22,7 @@ declare global {
         email: string;
         amount: number;
         currency: string;
+        ref?: string;
         metadata: Record<string, unknown>;
         callback: (response: { reference: string }) => void;
         onClose: () => void;
@@ -246,11 +247,14 @@ export default function CheckoutPage() {
   // server's, either because they agreed from the start or because the user
   // explicitly confirmed the updated amount.
   const launchPaystack = (order: Order) => {
+    const paymentRef = `HN${order.id}-${Date.now()}`;
     const handler = window.PaystackPop.setup({
       key: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY!,
       email: formData.customer_email,
       amount: order.total_amount * 100,
       currency: 'NGN',
+      // Known up front so a closed popup (bank transfer) can still be verified.
+      ref: paymentRef,
       metadata: {
         custom_fields: [
           { display_name: 'Order ID', variable_name: 'order_id', value: order.id },
@@ -261,7 +265,10 @@ export default function CheckoutPage() {
         addRecentOrder({ id: order.id, phone: formData.customer_phone });
         router.push(`/success?reference=${response.reference}&order_id=${order.id}`);
       },
-      onClose: () => router.push('/cancel'),
+      // Bank-transfer customers close the popup to open their banking app and the
+      // transfer confirms later; check the payment for a while instead of
+      // declaring it cancelled.
+      onClose: () => router.push(`/success?reference=${paymentRef}&order_id=${order.id}&wait=1`),
     });
     handler.openIframe();
   };

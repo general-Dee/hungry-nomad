@@ -211,8 +211,9 @@ describe('SuccessPage', () => {
 
     render(<SuccessPage />);
 
-    await screen.findByText("We're confirming your payment");
+    // The page retries verification (4 attempts, 5s apart) before giving up.
+    await screen.findByText("We're confirming your payment", {}, { timeout: 20000 });
     expect(mockEvent).not.toHaveBeenCalled();
     expect(mockMetaPixelEvent).not.toHaveBeenCalled();
-  });
+  }, 30000);
 });
