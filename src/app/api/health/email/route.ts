@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCronSecret } from '@/lib/cronAuth';
-import { checkEmailHealth, notifyStaffOfEmailProblems } from '@/lib/emailHealth';
+import { checkEmailHealth, notifyStaffOfEmailProblems, recentSendDiagnostics } from '@/lib/emailHealth';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +14,9 @@ export async function GET(request: NextRequest) {
 
   const { health, failures } = await checkEmailHealth();
   const notified = await notifyStaffOfEmailProblems(health, failures);
+  const recent_sends = await recentSendDiagnostics();
   return NextResponse.json(
-    { ...health, staff_notified: notified.sent },
+    { ...health, recent_sends, staff_notified: notified.sent },
     { status: health.ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }
   );
 }
