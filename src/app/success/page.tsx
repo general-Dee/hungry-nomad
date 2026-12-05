@@ -30,6 +30,7 @@ function SuccessContent() {
 
   const reference = searchParams.get('reference');
   const orderIdParam = searchParams.get('order_id');
+  const waiting = searchParams.get('wait') === '1';
 
   useEffect(() => {
     if (!reference || !orderIdParam) {
@@ -39,12 +40,24 @@ function SuccessContent() {
 
     async function verifyPayment() {
       try {
-        const response = await fetch('/api/verify-payment', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reference, order_id: orderIdParam }),
-        });
-        const data = await response.json();
+        // Retry: bank transfers confirm late, and a single failed verify must not
+        // be the end of it (the webhook/daily reconcile are only the backstops).
+        const maxAttempts = waiting ? 12 : 4;
+        let data: { success?: boolean } = {};
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            const response = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ reference, order_id: orderIdParam }),
+            });
+            data = await response.json();
+          } catch {
+            data = {};
+          }
+          if (data.success) break;
+          if (attempt < maxAttempts) await new Promise((r) => setTimeout(r, 5000));
+        }
 
         if (data.success) {
           setStatus('success');
@@ -109,7 +122,7 @@ function SuccessContent() {
     // including it would re-run verifyPayment on unrelated cart-context
     // re-renders. This effect must only re-run when reference/order_id change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reference, orderIdParam, router]);
+  }, [reference, orderIdParam, router, waiting]);
 
   if (status === 'loading') {
     return (
