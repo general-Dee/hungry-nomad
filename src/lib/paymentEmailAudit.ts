@@ -23,7 +23,7 @@ interface PaystackTx {
   metadata?: unknown;
 }
 
-export async function auditPaymentsVsEmails(sinceIso: string) {
+export async function auditPaymentsVsEmails(sinceIso: string, includeRefs = false) {
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!secret) return { error: 'PAYSTACK_SECRET_KEY not set' };
 
@@ -111,6 +111,8 @@ export async function auditPaymentsVsEmails(sinceIso: string) {
         channel: tx.channel,
         email: mask(tx.customer?.email),
         reference_tail: tx.reference.slice(-5),
+        // Full reference only on explicit request, for the operator to probe the public order route.
+        ...(includeRefs ? { reference: tx.reference } : {}),
       });
     }
   }
