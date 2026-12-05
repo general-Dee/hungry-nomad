@@ -15,6 +15,13 @@ export interface EmailHealth {
   };
   problems: string[];
   failed_confirmations: number;
+  recent_sends?: RecentSends;
+}
+
+export interface RecentSends {
+  api_log_status_counts: Record<string, number>; // POST /emails by HTTP status, latest page
+  recent_api_failures: { at: string; status: number; error: string }[];
+  last_event_counts: Record<string, number>; // delivered / bounced / ... for latest emails
 }
 
 function senderDomain(address: string): string {
@@ -83,6 +90,46 @@ export async function checkEmailHealth(): Promise<{ health: EmailHealth; failure
     },
     failures,
   };
+}
+
+// Read-only look at Resend's own records of recent sends: POST /emails API
+// calls by HTTP status (so rejected sends and their reasons are visible even
+// though nothing is stored in our DB) and the latest delivery events. Never
+// returns recipients or message bodies; errors are swallowed (diagnostics only).
+export async function recentSendDiagnostics(): Promise<RecentSends | undefined> {
+  const resend = getResendClient();
+  if (!resend) return undefined;
+  const out: RecentSends = { api_log_status_counts: {}, recent_api_failures: [], last_event_counts: {} };
+  try {
+    const logs = await resend.logs.list({ limit: 100 });
+    const sends = (logs.data?.data || []).filter((l) => l.method === 'POST' && l.endpoint === '/emails');
+    for (const l of sends) {
+      out.api_log_status_counts[l.response_status] = (out.api_log_status_counts[l.response_status] || 0) + 1;
+    }
+    for (const l of sends.filter((x) => x.response_status >= 400).slice(0, 5)) {
+      let error = '';
+      try {
+        const full = await resend.logs.get(l.id);
+        const body = full.data?.response_body as { name?: string; message?: string } | undefined;
+        error = [body?.name, body?.message].filter(Boolean).join(': ').slice(0, 300);
+      } catch {
+        /* ignore */
+      }
+      out.recent_api_failures.push({ at: l.created_at, status: l.response_status, error });
+    }
+  } catch {
+    /* diagnostics only */
+  }
+  try {
+    const emails = await resend.emails.list({ limit: 100 });
+    for (const e of emails.data?.data || []) {
+      const ev = e.last_event || 'unknown';
+      out.last_event_counts[ev] = (out.last_event_counts[ev] || 0) + 1;
+    }
+  } catch {
+    /* diagnostics only */
+  }
+  return out;
 }
 
 // Emails STAFF_EMAIL when the check fails or confirmations are stuck. If Resend

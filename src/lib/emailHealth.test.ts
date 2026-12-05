@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { mockSend, mockDomains, mockList } = vi.hoisted(() => ({
+const { mockSend, mockDomains, mockList, mockLogs, mockLogGet, mockEmailList } = vi.hoisted(() => ({
+  mockLogs: vi.fn(),
+  mockLogGet: vi.fn(),
+  mockEmailList: vi.fn(),
   mockSend: vi.fn().mockResolvedValue({ data: { id: 'x' }, error: null }),
   mockDomains: vi.fn(),
   mockList: vi.fn().mockResolvedValue([]),
@@ -8,7 +11,8 @@ const { mockSend, mockDomains, mockList } = vi.hoisted(() => ({
 
 vi.mock('resend', () => ({
   Resend: class {
-    emails = { send: (...a: unknown[]) => mockSend(...a) };
+    emails = { send: (...a: unknown[]) => mockSend(...a), list: (...a: unknown[]) => mockEmailList(...a) };
+    logs = { list: (...a: unknown[]) => mockLogs(...a), get: (...a: unknown[]) => mockLogGet(...a) };
     domains = { list: (...a: unknown[]) => mockDomains(...a) };
   },
 }));
@@ -81,5 +85,23 @@ describe('email health', () => {
     expect(health.failed_confirmations).toBe(1);
     expect((await notifyStaffOfEmailProblems(health, failures)).sent).toBe(true);
     expect(mockSend.mock.calls[0][0].html).toContain('Order #9');
+  });
+
+  it('summarises recent sends from Resend logs without recipients', async () => {
+    mockLogs.mockResolvedValue({
+      data: { data: [
+        { id: 'l1', created_at: 't1', endpoint: '/emails', method: 'POST', response_status: 200 },
+        { id: 'l2', created_at: 't2', endpoint: '/emails', method: 'POST', response_status: 403 },
+        { id: 'l3', created_at: 't3', endpoint: '/domains', method: 'GET', response_status: 200 },
+      ] },
+      error: null,
+    });
+    mockLogGet.mockResolvedValue({ data: { response_body: { name: 'validation_error', message: 'domain not verified' } } });
+    mockEmailList.mockResolvedValue({ data: { data: [{ last_event: 'delivered' }, { last_event: 'bounced' }] } });
+    const { recentSendDiagnostics } = await import('./emailHealth');
+    const r = await recentSendDiagnostics();
+    expect(r?.api_log_status_counts).toEqual({ 200: 1, 403: 1 });
+    expect(r?.recent_api_failures).toEqual([{ at: 't2', status: 403, error: 'validation_error: domain not verified' }]);
+    expect(r?.last_event_counts).toEqual({ delivered: 1, bounced: 1 });
   });
 });
