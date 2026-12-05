@@ -170,7 +170,7 @@ export async function recentSendDiagnostics(): Promise<RecentSends | undefined> 
   return out;
 }
 
-// Emails STAFF_EMAIL when the check fails or confirmations are stuck. If Resend
+// Emails the alert list (HN_ALERT_EMAILS only) when the check fails or confirmations are stuck. If Resend
 // itself is the problem this may fail too; that is logged and sent to Sentry.
 export async function notifyStaffOfEmailProblems(health: EmailHealth, failures: EmailFailure[]) {
   if (health.ok && failures.length === 0) return { sent: false };
