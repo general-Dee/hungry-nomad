@@ -78,6 +78,7 @@ export async function auditPaymentsVsEmails(sinceIso: string) {
   // 3) Compare
   const perDay: Record<string, { paid: number; confirmed: number }> = {};
   const missing: Record<string, unknown>[] = [];
+  const perChannel: Record<string, { paid: number; confirmed: number; email_delay_seconds: number[] }> = {};
   let noOrderId = 0;
   const seenOrders = new Set<string>();
   for (const tx of txs) {
@@ -88,6 +89,16 @@ export async function auditPaymentsVsEmails(sinceIso: string) {
     if (!orderId) noOrderId++;
     const confirmed = (orderId && confirmedIds.has(orderId)) || confirmedByEmail.has((tx.customer?.email || '').toLowerCase());
     if (orderId) seenOrders.add(orderId);
+    const ch = (perChannel[tx.channel || 'unknown'] ||= { paid: 0, confirmed: 0, email_delay_seconds: [] });
+    ch.paid++;
+    if (confirmed) {
+      ch.confirmed++;
+      const sent = orderId ? confirmedIds.get(orderId)?.at : undefined;
+      if (sent && tx.paid_at) {
+        const delta = Math.round((new Date(sent.replace(' ', 'T').replace(/\+00$/, 'Z')).getTime() - new Date(tx.paid_at).getTime()) / 1000);
+        if (Number.isFinite(delta) && ch.email_delay_seconds.length < 40) ch.email_delay_seconds.push(delta);
+      }
+    }
     if (confirmed) perDay[day].confirmed++;
     else {
       missing.push({
@@ -111,6 +122,7 @@ export async function auditPaymentsVsEmails(sinceIso: string) {
     paid_transactions_without_confirmation: missing.length,
     confirmations_without_matching_paystack_tx_in_window: orphanConfirmations,
     per_day: perDay,
+    per_channel: perChannel,
     missing,
     paystack_error: paystackError,
     resend_error: resendError,
