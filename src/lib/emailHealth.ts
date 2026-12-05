@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
-import { FROM_EMAIL, STAFF_EMAILS, escapeHtml, getResendClient } from '@/lib/email';
+import { FROM_EMAIL, escapeHtml, getResendClient } from '@/lib/email';
+import { alertRecipients } from '@/lib/alerts';
 import { listEmailFailures, type EmailFailure } from '@/lib/emailFailures';
 
 export interface EmailHealth {
@@ -178,14 +179,15 @@ export async function notifyStaffOfEmailProblems(health: EmailHealth, failures: 
   if (!health.ok) Sentry.captureMessage(message, 'error');
 
   const resend = getResendClient();
-  if (!resend || STAFF_EMAILS.length === 0) return { sent: false };
+  const recipients = alertRecipients();
+  if (!resend || recipients.length === 0) return { sent: false };
   const rows = failures
     .map((f) => `<li>Order #${f.order_id} (${escapeHtml(f.email_hint || 'no address')}): ${escapeHtml(f.reason)} <em>[${f.failed_at}]</em></li>`)
     .join('');
   try {
     const { error } = await resend.emails.send({
       from: `Hungry Nomad Orders <${FROM_EMAIL}>`,
-      to: STAFF_EMAILS,
+      to: recipients,
       subject: health.ok
         ? `Hungry Nomad: ${failures.length} order confirmation email(s) failed`
         : 'Hungry Nomad: order email health check FAILED',

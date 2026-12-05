@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { requireCronSecret } from '@/lib/cronAuth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { escapeHtml } from '@/lib/email';
+import { notifyJobFailure, sendAlertEmail } from '@/lib/alerts';
 import { confirmOrderPaid, extractOrderIdFromMetadata } from '@/lib/paystackPayment';
 
 export const dynamic = 'force-dynamic';
@@ -42,6 +44,15 @@ interface PaystackTx {
 export async function GET(request: NextRequest) {
   const denied = requireCronSecret(request);
   if (denied) return denied;
+  try {
+    return await run(request);
+  } catch (error) {
+    await notifyJobFailure('reconcile-payments', error);
+    return NextResponse.json({ error: 'reconcile failed' }, { status: 500 });
+  }
+}
+
+async function run(request: NextRequest): Promise<NextResponse> {
 
   const secret = process.env.PAYSTACK_SECRET_KEY;
   if (!secret) return NextResponse.json({ error: 'PAYSTACK_SECRET_KEY not set' }, { status: 503 });
@@ -58,7 +69,7 @@ export async function GET(request: NextRequest) {
       `https://api.paystack.co/transaction?status=success&perPage=100&page=${page}&from=${encodeURIComponent(since)}`,
       { headers: { Authorization: `Bearer ${secret}` }, cache: 'no-store' }
     );
-    if (!res.ok) return NextResponse.json({ error: `Paystack list returned ${res.status}` }, { status: 502 });
+    if (!res.ok) throw new Error(`Paystack list returned ${res.status}`);
     const body = (await res.json()) as { data?: PaystackTx[] };
     const rows = body.data || [];
     txs.push(...rows);
@@ -130,6 +141,22 @@ export async function GET(request: NextRequest) {
   if (counts.confirm_failed || counts.amount_mismatch) {
     console.error('Payment reconcile: some orders could not be confirmed', counts);
   }
+  // Daily report: any successful payment whose order was not already paid is a
+  // mismatch the webhook/browser missed. Emails the alert recipients only when
+  // there is something to report (never on "all matched"); never emails customers.
+  if (!dryRun && details.length > 0) {
+    const rows = details
+      .map(
+        (d) =>
+          `<li>Order #${escapeHtml(d.order_id)} (${escapeHtml(d.channel || 'unknown')}, paid ${escapeHtml(d.paid_at || '')}): <strong>${escapeHtml(d.outcome)}</strong></li>`
+      )
+      .join('');
+    await sendAlertEmail(
+      `Hungry Nomad reconciliation: ${details.length} paid order(s) were not marked paid`,
+      `<p>Paystack payments in the last ${hours} hours whose orders were not already marked paid:</p><ul>${rows}</ul><p>"confirmed" means the reconcile job fixed it and sent the customer's confirmation. Anything else needs a look in the admin.</p>`
+    );
+  }
+
   return NextResponse.json({
     dry_run: dryRun,
     window_hours: hours,
