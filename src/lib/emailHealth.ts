@@ -29,6 +29,10 @@ export interface RecentSends {
     by_event: Record<string, number>;
     not_delivered: { at: string; event: string; to_domain: string }[];
   };
+  // Order ids that got a staff alert email but no customer confirmation in the
+  // latest page of Resend emails (ids only). Helps tell "never sent" from "sent
+  // but not seen by the customer".
+  staff_alerts_without_confirmation?: { staff_alert_count: number; order_ids: string[] };
 }
 
 function senderDomain(address: string): string {
@@ -145,6 +149,20 @@ export async function recentSendDiagnostics(): Promise<RecentSends | undefined> 
       }
     }
     out.order_confirmations = conf;
+    const idOf = (subject: string) => /#(\d+)/.exec(subject)?.[1];
+    const confirmed = new Set<string>();
+    const alerted = new Set<string>();
+    for (const e of emails.data?.data || []) {
+      const subject = e.subject || '';
+      const id = idOf(subject);
+      if (!id) continue;
+      if (subject.startsWith('Order Confirmed')) confirmed.add(id);
+      else if (subject.startsWith('New Paid Order') || subject.toLowerCase().startsWith('new order')) alerted.add(id);
+    }
+    out.staff_alerts_without_confirmation = {
+      staff_alert_count: alerted.size,
+      order_ids: Array.from(alerted).filter((id) => !confirmed.has(id)).slice(0, 50),
+    };
   } catch {
     /* diagnostics only */
   }
